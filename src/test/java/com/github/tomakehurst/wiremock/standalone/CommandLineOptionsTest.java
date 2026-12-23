@@ -43,6 +43,8 @@ import com.github.tomakehurst.wiremock.http.trafficlistener.ConsoleNotifyingWire
 import com.github.tomakehurst.wiremock.matching.MatchResult;
 import com.github.tomakehurst.wiremock.matching.RequestMatcherExtension;
 import com.github.tomakehurst.wiremock.security.Authenticator;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.util.Collections;
 import java.util.Optional;
 import java.util.Set;
@@ -1047,6 +1049,45 @@ public class CommandLineOptionsTest {
 
     assertThat(options.helpText(), containsString("--ports"));
     assertThat(options.helpText(), containsString("--root-dirs"));
+  }
+
+  @Test
+  public void notifierHasNoInstancePrefixInSingleMode() {
+    CommandLineOptions options = new CommandLineOptions("--verbose");
+    Notifier notifier = options.notifier();
+
+    PrintStream originalErr = System.err;
+    ByteArrayOutputStream capturedErr = new ByteArrayOutputStream();
+    System.setErr(new PrintStream(capturedErr));
+    try {
+      notifier.error("boom");
+    } finally {
+      System.setErr(originalErr);
+    }
+
+    String logLine = capturedErr.toString();
+    assertFalse(logLine.contains("[wiremock:"));
+    assertTrue(logLine.contains("boom"));
+  }
+
+  @Test
+  public void notifierIsPrefixedWithInstancePortInMultiInstanceMode() {
+    CommandLineOptions instanceOptions =
+        new CommandLineOptions(new String[] {"--verbose"}, 11201, "/tmp/base");
+    Notifier notifier = instanceOptions.notifier();
+
+    PrintStream originalErr = System.err;
+    ByteArrayOutputStream capturedErr = new ByteArrayOutputStream();
+    System.setErr(new PrintStream(capturedErr));
+    try {
+      notifier.error("boom");
+    } finally {
+      System.setErr(originalErr);
+    }
+
+    String logLine = capturedErr.toString();
+    assertTrue(logLine.contains("[wiremock:11201] "));
+    assertTrue(logLine.contains("boom"));
   }
 
   public static class ResponseDefinitionTransformerExt1 extends ResponseDefinitionTransformer {

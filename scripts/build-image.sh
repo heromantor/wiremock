@@ -54,11 +54,11 @@ echo "==> version    : ${VERSION}"
 echo "==> base image : ${BASE_IMAGE}"
 echo "==> image      : ${IMAGE}"
 
-if [ ! -f "$JAR" ] || [ "${SKIP_GRADLE:-0}" = "1" ]; then
+if [ "${SKIP_GRADLE:-0}" = "1" ]; then
+  echo "==> skipping gradle (SKIP_GRADLE=1), using existing ${JAR}"
+else
   echo "==> gradlew shadowJar -PprojVersion=${VERSION}"
   ./gradlew shadowJar -PprojVersion="${VERSION}" --console=plain
-else
-  echo "==> jar already exists, skipping gradle (${JAR}); set SKIP_GRADLE=0 to force"
 fi
 
 echo "==> docker build"
