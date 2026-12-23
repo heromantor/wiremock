@@ -1,0 +1,19 @@
+# Multi-instance WireMock image.
+# Based on the upstream wiremock base image (same entrypoint: runs
+# `java $JAVA_OPTS -cp /var/wiremock/lib/* wiremock.Run $WIREMOCK_OPTIONS`)
+# and replaces the standalone jar with our multi-instance build
+# (branch multi-instance, base tag 3.13.13 / core 3.13.1).
+ARG BASE_IMAGE=wiremock/wiremock:3.13.1-1
+FROM ${BASE_IMAGE}
+
+ARG WIREMOCK_VERSION=3.13.1-multi.1
+
+LABEL org.label-schema.name="wiremock-gui-multi" \
+      org.label-schema.description="WireMock GUI fork with multi-instance support (--ports/--root-dirs)" \
+      org.label-schema.version="${WIREMOCK_VERSION}" \
+      org.label-schema.vcs-url="https://github.com/heromantor/wiremock" \
+      org.label-schema.vendor="heromantor"
+
+RUN rm -f /var/wiremock/lib/*.jar
+
+COPY build/libs/wiremock-standalone-${WIREMOCK_VERSION}.jar /var/wiremock/lib/wiremock.jar
