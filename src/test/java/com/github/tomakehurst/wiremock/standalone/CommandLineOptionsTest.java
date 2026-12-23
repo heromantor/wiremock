@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2011-2025 Thomas Akehurst
+ * Copyright (C) 2011-2026 Thomas Akehurst
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -870,6 +870,183 @@ public class CommandLineOptionsTest {
     CommandLineOptions options = new CommandLineOptions();
 
     assertThat(options.getWebhookThreadPoolSize(), is(DEFAULT_WEBHOOK_THREADPOOL_SIZE));
+  }
+
+  @Test
+  public void multiInstanceModeIsDisabledByDefault() {
+    CommandLineOptions options = new CommandLineOptions();
+
+    assertFalse(options.multiInstanceMode());
+  }
+
+  @Test
+  public void multiInstanceModeIsEnabledWithPortsAndRootDirs() {
+    CommandLineOptions options =
+        new CommandLineOptions("--ports", "11200,11201", "--root-dirs", "/tmp/a,/tmp/b");
+
+    assertTrue(options.multiInstanceMode());
+    assertThat(options.ports(), contains(11200, 11201));
+    assertThat(options.rootDirs(), contains("/tmp/a", "/tmp/b"));
+  }
+
+  @Test
+  public void multiInstancePortAndRootDirValuesAreTrimmed() {
+    CommandLineOptions options =
+        new CommandLineOptions("--ports", " 11200 , 11201 ", "--root-dirs", " /tmp/a , /tmp/b ");
+
+    assertThat(options.ports(), contains(11200, 11201));
+    assertThat(options.rootDirs(), contains("/tmp/a", "/tmp/b"));
+  }
+
+  @Test
+  public void derivesPerPortRootDirsFromRootDirWhenRootDirsOmitted() {
+    CommandLineOptions options =
+        new CommandLineOptions("--ports", "11200,11201", "--root-dir", "/tmp/base");
+
+    assertTrue(options.multiInstanceMode());
+    assertThat(options.rootDirs(), contains("/tmp/base/11200", "/tmp/base/11201"));
+  }
+
+  @Test
+  public void derivesDefaultRootDirsFromRootDirWhenRootDirsOmitted() {
+    CommandLineOptions options = new CommandLineOptions("--ports", "11200");
+
+    assertThat(options.rootDirs(), contains("./11200"));
+  }
+
+  @Test
+  public void throwsWhenRootDirsSpecifiedWithoutPorts() {
+    IllegalArgumentException exception =
+        assertThrows(
+            IllegalArgumentException.class, () -> new CommandLineOptions("--root-dirs", "/tmp/a"));
+
+    assertThat(exception.getMessage(), containsString("--ports"));
+  }
+
+  @Test
+  public void throwsWhenPortsAndRootDirsHaveDifferentLengths() {
+    IllegalArgumentException exception =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new CommandLineOptions(
+                    "--ports", "11200,11201", "--root-dirs", "/tmp/a,/tmp/b,/tmp/c"));
+
+    assertThat(exception.getMessage(), containsString("ports: 2"));
+    assertThat(exception.getMessage(), containsString("root-dirs: 3"));
+  }
+
+  @Test
+  public void throwsWhenPortsContainDuplicates() {
+    IllegalArgumentException exception =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> new CommandLineOptions("--ports", "11200,11200", "--root-dirs", "/tmp/a,/tmp/b"));
+
+    assertThat(exception.getMessage(), containsString("duplicate port"));
+  }
+
+  @Test
+  public void throwsWhenRootDirsContainDuplicates() {
+    IllegalArgumentException exception =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> new CommandLineOptions("--ports", "11200,11201", "--root-dirs", "/tmp/a,/tmp/a"));
+
+    assertThat(exception.getMessage(), containsString("duplicate root directory"));
+  }
+
+  @Test
+  public void throwsWhenPortsUsedTogetherWithPort() {
+    IllegalArgumentException exception =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new CommandLineOptions(
+                    "--port", "11200", "--ports", "11201", "--root-dirs", "/tmp/a"));
+
+    assertThat(exception.getMessage(), containsString("--port"));
+  }
+
+  @Test
+  public void throwsWhenPortsUsedTogetherWithRootDir() {
+    IllegalArgumentException exception =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new CommandLineOptions(
+                    "--ports", "11201", "--root-dir", "/tmp/a", "--root-dirs", "/tmp/a"));
+
+    assertThat(exception.getMessage(), containsString("--root-dir"));
+  }
+
+  @Test
+  public void throwsWhenPortsUsedTogetherWithHttpsPort() {
+    IllegalArgumentException exception =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new CommandLineOptions(
+                    "--ports", "11201", "--root-dirs", "/tmp/a", "--https-port", "8443"));
+
+    assertThat(exception.getMessage(), containsString("--https-port"));
+  }
+
+  @Test
+  public void throwsWhenPortsUsedTogetherWithDisableHttp() {
+    IllegalArgumentException exception =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new CommandLineOptions(
+                    "--ports", "11201", "--root-dirs", "/tmp/a", "--disable-http"));
+
+    assertThat(exception.getMessage(), containsString("--disable-http"));
+  }
+
+  @Test
+  public void throwsWhenPortsUsedTogetherWithLoadResourcesFromClasspath() {
+    IllegalArgumentException exception =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new CommandLineOptions(
+                    "--ports",
+                    "11201",
+                    "--root-dirs",
+                    "/tmp/a",
+                    "--load-resources-from-classpath",
+                    "test"));
+
+    assertThat(exception.getMessage(), containsString("--load-resources-from-classpath"));
+  }
+
+  @Test
+  public void throwsWhenPortsValueIsNotAnInteger() {
+    IllegalArgumentException exception =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> new CommandLineOptions("--ports", "abc", "--root-dirs", "/tmp/a"));
+
+    assertThat(exception.getMessage(), containsString("Invalid --ports value"));
+  }
+
+  @Test
+  public void throwsWhenPortsContainDynamicPort() {
+    IllegalArgumentException exception =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> new CommandLineOptions("--ports", "0,11201", "--root-dirs", "/tmp/a,/tmp/b"));
+
+    assertThat(exception.getMessage(), containsString("Dynamic port"));
+  }
+
+  @Test
+  public void helpTextContainsMultiInstanceOptions() {
+    CommandLineOptions options = new CommandLineOptions("--help");
+
+    assertThat(options.helpText(), containsString("--ports"));
+    assertThat(options.helpText(), containsString("--root-dirs"));
   }
 
   public static class ResponseDefinitionTransformerExt1 extends ResponseDefinitionTransformer {

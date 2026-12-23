@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2023 Thomas Akehurst
+ * Copyright (C) 2023-2026 Thomas Akehurst
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,11 +17,14 @@ package com.github.tomakehurst.wiremock.jetty.websockets;
 
 import static com.github.tomakehurst.wiremock.common.LocalNotifier.notifier;
 
-import jakarta.websocket.*;
+import jakarta.websocket.CloseReason;
+import jakarta.websocket.EndpointConfig;
+import jakarta.websocket.OnClose;
+import jakarta.websocket.OnError;
+import jakarta.websocket.OnMessage;
+import jakarta.websocket.OnOpen;
+import jakarta.websocket.Session;
 import jakarta.websocket.server.ServerEndpoint;
-import java.io.IOException;
-import java.util.Set;
-import java.util.concurrent.CopyOnWriteArraySet;
 
 /**
  * @author Christopher Holomek
@@ -29,11 +32,18 @@ import java.util.concurrent.CopyOnWriteArraySet;
 @ServerEndpoint("/events")
 public class WebSocketEndpoint {
 
-  private static final Set<Session> sessions = new CopyOnWriteArraySet<>();
+  static final String EVENT_BUS_KEY = WebSocketEventBus.class.getName();
+
+  private WebSocketEventBus eventBus = WebSocketEventBus.GLOBAL;
 
   @OnOpen
-  public void onWebSocketConnect(final Session session) {
-    WebSocketEndpoint.sessions.add(session);
+  public void onWebSocketConnect(final Session session, final EndpointConfig config) {
+    final Object bus = config.getUserProperties().get(EVENT_BUS_KEY);
+    if (bus instanceof WebSocketEventBus) {
+      this.eventBus = (WebSocketEventBus) bus;
+    }
+
+    this.eventBus.register(session);
   }
 
   @OnMessage
@@ -43,23 +53,11 @@ public class WebSocketEndpoint {
 
   @OnClose
   public void onWebSocketClose(final CloseReason reason, final Session session) {
-    WebSocketEndpoint.sessions.remove(session);
+    this.eventBus.unregister(session);
   }
 
   @OnError
   public void onWebSocketError(final Session session, final Throwable cause) {
-    //        WebSocketEndpoint.sessions.remove(session);
-  }
-
-  public static void broadcast(final Message message) {
-    for (final Session session : WebSocketEndpoint.sessions) {
-      synchronized (session) { // we need to synchronize the messages send to client.
-        try {
-          session.getBasicRemote().sendText(message.getMessage());
-        } catch (final IOException e) {
-          notifier().error("Could not broadcast websocket message", e);
-        }
-      }
-    }
+    this.eventBus.unregister(session);
   }
 }

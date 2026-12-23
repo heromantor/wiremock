@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2013-2025 Thomas Akehurst
+ * Copyright (C) 2013-2026 Thomas Akehurst
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,6 +24,7 @@ import com.github.tomakehurst.wiremock.http.HttpServerFactory;
 import com.github.tomakehurst.wiremock.http.ThreadPoolFactory;
 import com.github.tomakehurst.wiremock.http.client.HttpClientFactory;
 import com.github.tomakehurst.wiremock.http.trafficlistener.WiremockNetworkTrafficListener;
+import com.github.tomakehurst.wiremock.jetty.websockets.WebSocketEventBus;
 import com.github.tomakehurst.wiremock.security.Authenticator;
 import com.github.tomakehurst.wiremock.standalone.MappingsLoader;
 import com.github.tomakehurst.wiremock.store.Stores;
@@ -77,6 +78,15 @@ public interface Options {
   ProxySettings proxyVia();
 
   Stores getStores();
+
+  /**
+   * The websocket event bus owned by this instance. Used to broadcast wiremock-gui events
+   * (/__admin/events) only to the clients connected to this instance. The default returns the
+   * legacy global bus for backwards compatibility with custom Options implementations.
+   */
+  default WebSocketEventBus getWebSocketEventBus() {
+    return WebSocketEventBus.GLOBAL;
+  }
 
   FileSource filesRoot();
 

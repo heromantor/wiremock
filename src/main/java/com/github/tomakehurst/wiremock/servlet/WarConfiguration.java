@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2016-2025 Thomas Akehurst
+ * Copyright (C) 2016-2026 Thomas Akehurst
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,6 +30,7 @@ import com.github.tomakehurst.wiremock.http.client.ApacheHttpClientFactory;
 import com.github.tomakehurst.wiremock.http.client.HttpClientFactory;
 import com.github.tomakehurst.wiremock.http.trafficlistener.DoNothingWiremockNetworkTrafficListener;
 import com.github.tomakehurst.wiremock.http.trafficlistener.WiremockNetworkTrafficListener;
+import com.github.tomakehurst.wiremock.jetty.websockets.WebSocketEventBus;
 import com.github.tomakehurst.wiremock.security.Authenticator;
 import com.github.tomakehurst.wiremock.security.NoAuthenticator;
 import com.github.tomakehurst.wiremock.standalone.JsonFileMappingsSource;
@@ -46,6 +47,8 @@ public class WarConfiguration implements Options {
   private static final String FILE_SOURCE_ROOT_KEY = "WireMockFileSourceRoot";
 
   private final ServletContext servletContext;
+
+  private final WebSocketEventBus webSocketEventBus = new WebSocketEventBus();
 
   public WarConfiguration(ServletContext servletContext) {
     this.servletContext = servletContext;
@@ -98,7 +101,12 @@ public class WarConfiguration implements Options {
 
   @Override
   public Stores getStores() {
-    return new DefaultStores(filesRoot());
+    return new DefaultStores(filesRoot(), webSocketEventBus);
+  }
+
+  @Override
+  public WebSocketEventBus getWebSocketEventBus() {
+    return webSocketEventBus;
   }
 
   @Override

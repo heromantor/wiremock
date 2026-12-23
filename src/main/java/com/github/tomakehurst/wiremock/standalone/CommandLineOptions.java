@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2011-2025 Thomas Akehurst
+ * Copyright (C) 2011-2026 Thomas Akehurst
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -42,6 +42,7 @@ import com.github.tomakehurst.wiremock.http.trafficlistener.ConsoleNotifyingWire
 import com.github.tomakehurst.wiremock.http.trafficlistener.DoNothingWiremockNetworkTrafficListener;
 import com.github.tomakehurst.wiremock.http.trafficlistener.WiremockNetworkTrafficListener;
 import com.github.tomakehurst.wiremock.jetty.QueuedThreadPoolFactory;
+import com.github.tomakehurst.wiremock.jetty.websockets.WebSocketEventBus;
 import com.github.tomakehurst.wiremock.security.Authenticator;
 import com.github.tomakehurst.wiremock.security.BasicAuthenticator;
 import com.github.tomakehurst.wiremock.security.NoAuthenticator;
@@ -99,6 +100,8 @@ public class CommandLineOptions implements Options {
   private static final String JETTY_STOP_TIMEOUT = "jetty-stop-timeout";
   private static final String JETTY_IDLE_TIMEOUT = "jetty-idle-timeout";
   private static final String ROOT_DIR = "root-dir";
+  private static final String PORTS = "ports";
+  private static final String ROOT_DIRS = "root-dirs";
   private static final String CONTAINER_THREADS = "container-threads";
   private static final String GLOBAL_RESPONSE_TEMPLATING = "global-response-templating";
   private static final String LOCAL_RESPONSE_TEMPLATING = "local-response-templating";
@@ -142,17 +145,38 @@ public class CommandLineOptions implements Options {
   private final ExtensionDeclarations extensions;
   private final FilenameMaker filenameMaker;
 
+  private final WebSocketEventBus webSocketEventBus = new WebSocketEventBus();
+
+  private final Integer portOverride;
+  private final String rootDirOverride;
+
   private String helpText;
   private Integer actualHttpPort;
   private Integer actualHttpsPort;
 
   public CommandLineOptions(String... args) {
+    this(args, null, null);
+  }
+
+  CommandLineOptions(String[] args, Integer portOverride, String rootDirOverride) {
+    this.portOverride = portOverride;
+    this.rootDirOverride = rootDirOverride;
     OptionParser optionParser = new OptionParser();
     optionParser
         .accepts(
             PORT,
             "The port number for the server to listen on (default: 8080). 0 for dynamic port selection.")
         .withRequiredArg();
+    optionParser
+        .accepts(
+            PORTS,
+            "Comma-separated list of ports to start multiple isolated WireMock instances in one"
+                + " process. Mutually exclusive with --port, --https-port and --disable-http."
+                + " Root directories are taken from --root-dirs, or default to <root-dir>/<port>"
+                + " (root-dir defaults to '.').")
+        .withRequiredArg()
+        .ofType(String.class)
+        .withValuesSeparatedBy(",");
     optionParser.accepts(DISABLE_HTTP, "Disable the default HTTP listener.");
     optionParser.accepts(DISABLE_HTTP2_PLAIN, "Disable HTTP/2 on plain text (HTTP) connections.");
     optionParser.accepts(DISABLE_HTTP2_TLS, "Disable HTTP/2 on TLS (HTTPS) connections.");
@@ -236,6 +260,15 @@ public class CommandLineOptions implements Options {
                 + " folders)")
         .withRequiredArg()
         .defaultsTo(".");
+    optionParser
+        .accepts(
+            ROOT_DIRS,
+            "Comma-separated list of root directories, one per port from --ports (same order)."
+                + " Each instance is fully isolated in its own root directory. Optional: if"
+                + " omitted, every instance uses <root-dir>/<port> (root-dir defaults to '.').")
+        .withRequiredArg()
+        .ofType(String.class)
+        .withValuesSeparatedBy(",");
     optionParser.accepts(VERBOSE, "Enable verbose logging to stdout");
     optionParser.accepts(
         ENABLE_BROWSER_PROXYING, "Allow wiremock to be set as a browser's proxy server");
@@ -417,10 +450,12 @@ public class CommandLineOptions implements Options {
       fileSource =
           new ClasspathFileSource((String) optionSet.valueOf(LOAD_RESOURCES_FROM_CLASSPATH));
     } else {
-      fileSource = new SingleRootFileSource((String) optionSet.valueOf(ROOT_DIR));
+      fileSource =
+          new SingleRootFileSource(
+              rootDirOverride != null ? rootDirOverride : (String) optionSet.valueOf(ROOT_DIR));
     }
 
-    stores = new DefaultStores(fileSource);
+    stores = new DefaultStores(fileSource, webSocketEventBus);
 
     if (optionSet.has(PROXY_PASS_THROUGH)) {
       GlobalSettings newSettings =
@@ -471,6 +506,10 @@ public class CommandLineOptions implements Options {
   }
 
   private void validate() {
+    if (portOverride == null) {
+      validateMultiInstanceOptions();
+    }
+
     if (optionSet.has(PORT) && optionSet.has(DISABLE_HTTP)) {
       throw new IllegalArgumentException(
           "The HTTP listener can't have a port set and be disabled at the same time");
@@ -481,6 +520,79 @@ public class CommandLineOptions implements Options {
 
     if (optionSet.has(RECORD_MAPPINGS) && optionSet.has(DISABLE_REQUEST_JOURNAL)) {
       throw new IllegalArgumentException("Request journal must be enabled to record stubs");
+    }
+  }
+
+  private void validateMultiInstanceOptions() {
+    if (!optionSet.has(PORTS) && !optionSet.has(ROOT_DIRS)) {
+      return;
+    }
+
+    if (!optionSet.has(PORTS)) {
+      throw new IllegalArgumentException(
+          "--root-dirs must be used together with --ports (multi-instance mode)");
+    }
+
+    if (optionSet.has(PORT)) {
+      throw new IllegalArgumentException(
+          "--port cannot be used together with --ports (use only --ports for multi-instance mode)");
+    }
+
+    if (optionSet.has(ROOT_DIRS) && optionSet.has(ROOT_DIR)) {
+      throw new IllegalArgumentException(
+          "--root-dir cannot be used together with --root-dirs (either specify --root-dirs for"
+              + " every port, or omit --root-dirs to use the default <root-dir>/<port> scheme)");
+    }
+
+    if (optionSet.has(HTTPS_PORT)) {
+      throw new IllegalArgumentException(
+          "--https-port is not supported in multi-instance mode (HTTP only for now)");
+    }
+
+    if (optionSet.has(DISABLE_HTTP)) {
+      throw new IllegalArgumentException(
+          "--disable-http is not supported in multi-instance mode (HTTP only for now)");
+    }
+
+    if (optionSet.has(LOAD_RESOURCES_FROM_CLASSPATH)) {
+      throw new IllegalArgumentException(
+          "--load-resources-from-classpath is not supported in multi-instance mode");
+    }
+
+    List<Integer> ports = ports();
+    if (ports.isEmpty()) {
+      throw new IllegalArgumentException("--ports must contain at least one port");
+    }
+
+    Set<Integer> uniquePorts = new HashSet<>();
+    for (Integer port : ports) {
+      if (port <= 0) {
+        throw new IllegalArgumentException(
+            "Dynamic port selection (0) is not supported in multi-instance mode: " + port);
+      }
+      if (!uniquePorts.add(port)) {
+        throw new IllegalArgumentException("--ports contains duplicate port: " + port);
+      }
+    }
+
+    List<String> rootDirs = rootDirs();
+    if (optionSet.has(ROOT_DIRS)) {
+      if (rootDirs.size() != ports.size()) {
+        throw new IllegalArgumentException(
+            String.format(
+                "--ports and --root-dirs must have the same number of values (ports: %d,"
+                    + " root-dirs: %d)",
+                ports.size(), rootDirs.size()));
+      }
+
+      Set<String> uniqueRootDirs = new HashSet<>();
+      for (String rootDir : rootDirs) {
+        if (!uniqueRootDirs.add(rootDir)) {
+          throw new IllegalArgumentException(
+              "--root-dirs contains duplicate root directory (instances must be isolated): "
+                  + rootDir);
+        }
+      }
     }
   }
 
@@ -549,8 +661,61 @@ public class CommandLineOptions implements Options {
     return optionSet.has(PORT);
   }
 
+  /**
+   * True when the runner should start multiple instances (i.e. --ports/--root-dirs were passed).
+   * Per-instance CommandLineOptions created for each port report false.
+   */
+  public boolean multiInstanceMode() {
+    return portOverride == null && optionSet.has(PORTS);
+  }
+
+  public List<Integer> ports() {
+    final List<String> rawValues = valuesAsList(PORTS);
+    final List<Integer> ports = new ArrayList<>(rawValues.size());
+    for (String rawValue : rawValues) {
+      try {
+        ports.add(Integer.valueOf(rawValue.trim()));
+      } catch (NumberFormatException e) {
+        throw new IllegalArgumentException("Invalid --ports value: [" + rawValue + "]");
+      }
+    }
+
+    return ports;
+  }
+
+  /**
+   * Resolved root directories for the multi-instance mode. When {@code --root-dirs} is given, its
+   * values are used; otherwise every instance gets {@code <root-dir>/<port>} (root-dir defaults to
+   * ".").
+   */
+  public List<String> rootDirs() {
+    final List<Integer> ports = ports();
+
+    if (optionSet.has(ROOT_DIRS)) {
+      return valuesAsList(ROOT_DIRS).stream().map(String::trim).collect(Collectors.toList());
+    }
+
+    final String baseRoot = (String) optionSet.valueOf(ROOT_DIR);
+    return ports.stream()
+        .map(port -> defaultRootDirFor(baseRoot, port))
+        .collect(Collectors.toList());
+  }
+
+  private static String defaultRootDirFor(String baseRoot, Integer port) {
+    return baseRoot.endsWith("/") ? baseRoot + port : baseRoot + "/" + port;
+  }
+
+  @SuppressWarnings("unchecked")
+  private List<String> valuesAsList(String option) {
+    return (List<String>) optionSet.valuesOf(option);
+  }
+
   @Override
   public int portNumber() {
+    if (portOverride != null) {
+      return portOverride;
+    }
+
     if (specifiesPortNumber()) {
       return Integer.parseInt((String) optionSet.valueOf(PORT));
     }
@@ -769,6 +934,11 @@ public class CommandLineOptions implements Options {
   @Override
   public Stores getStores() {
     return stores;
+  }
+
+  @Override
+  public WebSocketEventBus getWebSocketEventBus() {
+    return webSocketEventBus;
   }
 
   @Override

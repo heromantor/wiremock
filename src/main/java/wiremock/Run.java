@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2023 Thomas Akehurst
+ * Copyright (C) 2023-2026 Thomas Akehurst
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,6 +20,8 @@ import com.github.tomakehurst.wiremock.standalone.WireMockServerRunner;
 public class Run extends WireMockServerRunner {
 
   public static void main(String... args) {
-    new Run().run(args);
+    Run run = new Run();
+    Runtime.getRuntime().addShutdownHook(new Thread(run::stop, "wiremock-standalone-shutdown"));
+    run.run(args);
   }
 }

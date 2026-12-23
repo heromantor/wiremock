@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2019-2024 Thomas Akehurst
+ * Copyright (C) 2019-2026 Thomas Akehurst
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -35,6 +35,7 @@ import com.github.tomakehurst.wiremock.jetty.JettyFaultInjectorFactory;
 import com.github.tomakehurst.wiremock.jetty.JettyHttpServer;
 import com.github.tomakehurst.wiremock.jetty.JettyHttpUtils;
 import com.github.tomakehurst.wiremock.jetty.websockets.WebSocketEndpoint;
+import com.github.tomakehurst.wiremock.jetty.websockets.WebSocketEventBus;
 import com.github.tomakehurst.wiremock.servlet.ContentTypeSettingFilter;
 import com.github.tomakehurst.wiremock.servlet.FaultInjectorFactory;
 import com.github.tomakehurst.wiremock.servlet.MultipartRequestConfigurer;
@@ -44,6 +45,7 @@ import com.github.tomakehurst.wiremock.servlet.WireMockHandlerDispatchingServlet
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.websocket.server.ServerEndpointConfig;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.Map;
@@ -378,7 +380,12 @@ public class Jetty11HttpServer extends JettyHttpServer {
     JakartaWebSocketServletContainerInitializer.configure(
         adminContext,
         (servletContext, serverContainer) -> {
-          serverContainer.addEndpoint(WebSocketEndpoint.class);
+          ServerEndpointConfig endpointConfig =
+              ServerEndpointConfig.Builder.create(WebSocketEndpoint.class, "/events").build();
+          endpointConfig
+              .getUserProperties()
+              .put(WebSocketEventBus.class.getName(), options.getWebSocketEventBus());
+          serverContainer.addEndpoint(endpointConfig);
         });
 
     decorateAdminServiceContextAfterConfig(adminContext);

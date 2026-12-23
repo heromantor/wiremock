@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2012-2025 Thomas Akehurst
+ * Copyright (C) 2012-2026 Thomas Akehurst
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,7 +31,7 @@ import com.github.tomakehurst.wiremock.gui.GuiServeEventListener;
 import com.github.tomakehurst.wiremock.http.*;
 import com.github.tomakehurst.wiremock.http.client.HttpClient;
 import com.github.tomakehurst.wiremock.jetty.websockets.Message;
-import com.github.tomakehurst.wiremock.jetty.websockets.WebSocketEndpoint;
+import com.github.tomakehurst.wiremock.jetty.websockets.WebSocketEventBus;
 import com.github.tomakehurst.wiremock.matching.RequestMatcherExtension;
 import com.github.tomakehurst.wiremock.matching.RequestPattern;
 import com.github.tomakehurst.wiremock.matching.StringValuePattern;
@@ -77,8 +77,12 @@ public class WireMockApp implements StubServer, Admin {
 
   private final ProxyHandler proxyHandler;
 
+  private final WebSocketEventBus eventBus;
+
   public WireMockApp(Options options, Container container) {
-    this.proxyHandler = new ProxyHandler(this);
+    this.options = options;
+    this.eventBus = options.getWebSocketEventBus();
+    this.proxyHandler = new ProxyHandler(this, eventBus);
     if (!options.getDisableOptimizeXmlFactoriesLoading()
         && Boolean.FALSE.equals(FACTORIES_LOADING_OPTIMIZED.get())) {
       Xml.optimizeFactoriesLoading();
@@ -94,7 +98,6 @@ public class WireMockApp implements StubServer, Admin {
       // May fail on subsequent runs, but this doesn't matter
     }
 
-    this.options = options;
     this.stores = options.getStores();
     this.stores.start();
 
@@ -118,7 +121,7 @@ public class WireMockApp implements StubServer, Admin {
 
     Map<String, ServeEventListener> concatenatedMap =
         new HashMap<>(extensions.ofType(ServeEventListener.class));
-    concatenatedMap.put("wiremock-gui", new GuiServeEventListener());
+    concatenatedMap.put("wiremock-gui", new GuiServeEventListener(eventBus));
 
     serveEventListeners = Collections.unmodifiableMap(concatenatedMap);
 
@@ -130,7 +133,7 @@ public class WireMockApp implements StubServer, Admin {
                 customMatchers,
                 stores.getRequestJournalStore());
 
-    scenarios = new InMemoryScenarios(stores.getScenariosStore());
+    scenarios = new InMemoryScenarios(stores.getScenariosStore(), eventBus);
     stubMappings =
         new StoreBackedStubMappings(
             stores.getStubStore(),
@@ -166,7 +169,8 @@ public class WireMockApp implements StubServer, Admin {
       FileSource rootFileSource,
       Container container) {
 
-    this.proxyHandler = new ProxyHandler(this);
+    this.proxyHandler = new ProxyHandler(this, WebSocketEventBus.GLOBAL);
+    this.eventBus = WebSocketEventBus.GLOBAL;
 
     this.stores = new DefaultStores(rootFileSource);
 
@@ -180,9 +184,9 @@ public class WireMockApp implements StubServer, Admin {
             ? new DisabledRequestJournal()
             : new StoreBackedRequestJournal(
                 maxRequestJournalEntries, requestMatchers, stores.getRequestJournalStore());
-    scenarios = new InMemoryScenarios(stores.getScenariosStore());
+    scenarios = new InMemoryScenarios(stores.getScenariosStore(), eventBus);
 
-    serveEventListeners = Map.of("wiremock-gui", new GuiServeEventListener());
+    serveEventListeners = Map.of("wiremock-gui", new GuiServeEventListener(eventBus));
 
     stubMappings =
         new StoreBackedStubMappings(
@@ -326,7 +330,7 @@ public class WireMockApp implements StubServer, Admin {
       mappingsSaver.save(stubMapping);
     }
 
-    WebSocketEndpoint.broadcast(Message.MAPPINGS);
+    eventBus.broadcast(Message.MAPPINGS);
   }
 
   @Override
@@ -343,7 +347,7 @@ public class WireMockApp implements StubServer, Admin {
     stubMappings.removeMapping(stubMapping);
 
     this.proxyHandler.removeProxyConfig(stubMapping.getUuid());
-    WebSocketEndpoint.broadcast(Message.MAPPINGS);
+    eventBus.broadcast(Message.MAPPINGS);
   }
 
   @Override
@@ -359,7 +363,7 @@ public class WireMockApp implements StubServer, Admin {
     }
 
     this.proxyHandler.removeProxyConfig(stubMapping.getUuid());
-    WebSocketEndpoint.broadcast(Message.MAPPINGS);
+    eventBus.broadcast(Message.MAPPINGS);
   }
 
   @Override
@@ -380,7 +384,7 @@ public class WireMockApp implements StubServer, Admin {
     }
     mappingsSaver.save(stubMappings.getAll());
 
-    WebSocketEndpoint.broadcast(Message.MAPPINGS);
+    eventBus.broadcast(Message.MAPPINGS);
   }
 
   @Override
@@ -392,8 +396,8 @@ public class WireMockApp implements StubServer, Admin {
   public void resetRequests() {
     requestJournal.reset();
 
-    WebSocketEndpoint.broadcast(Message.UNMATCHED);
-    WebSocketEndpoint.broadcast(Message.MATCHED);
+    eventBus.broadcast(Message.UNMATCHED);
+    eventBus.broadcast(Message.MATCHED);
   }
 
   @Override
@@ -403,13 +407,13 @@ public class WireMockApp implements StubServer, Admin {
     loadDefaultMappings();
 
     this.proxyHandler.clear();
-    WebSocketEndpoint.broadcast(Message.MAPPINGS);
+    eventBus.broadcast(Message.MAPPINGS);
   }
 
   @Override
   public void resetScenarios() {
     stubMappings.resetScenarios();
-    WebSocketEndpoint.broadcast(Message.SCENARIO);
+    eventBus.broadcast(Message.SCENARIO);
   }
 
   @Override
@@ -418,7 +422,7 @@ public class WireMockApp implements StubServer, Admin {
     stubMappings.reset();
 
     this.proxyHandler.clear();
-    WebSocketEndpoint.broadcast(Message.MAPPINGS);
+    eventBus.broadcast(Message.MAPPINGS);
   }
 
   @Override
@@ -606,28 +610,28 @@ public class WireMockApp implements StubServer, Admin {
   public void startRecording(String targetBaseUrl) {
     recorder.startRecording(RecordSpec.forBaseUrl(targetBaseUrl));
 
-    WebSocketEndpoint.broadcast(Message.RECORDING);
+    eventBus.broadcast(Message.RECORDING);
   }
 
   @Override
   public void startRecording(RecordSpec recordSpec) {
     recorder.startRecording(recordSpec);
 
-    WebSocketEndpoint.broadcast(Message.RECORDING);
+    eventBus.broadcast(Message.RECORDING);
   }
 
   @Override
   public void startRecording(RecordSpecBuilder recordSpec) {
     recorder.startRecording(recordSpec.build());
 
-    WebSocketEndpoint.broadcast(Message.RECORDING);
+    eventBus.broadcast(Message.RECORDING);
   }
 
   @Override
   public SnapshotRecordResult stopRecording() {
     final SnapshotRecordResult result = recorder.stopRecording();
 
-    WebSocketEndpoint.broadcast(Message.RECORDING);
+    eventBus.broadcast(Message.RECORDING);
 
     return result;
   }

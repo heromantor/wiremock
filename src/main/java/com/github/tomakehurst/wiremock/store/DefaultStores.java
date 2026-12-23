@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2022-2024 Thomas Akehurst
+ * Copyright (C) 2022-2026 Thomas Akehurst
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,6 +18,7 @@ package com.github.tomakehurst.wiremock.store;
 import static com.github.tomakehurst.wiremock.store.Stores.PersistenceType.EPHEMERAL;
 
 import com.github.tomakehurst.wiremock.common.FileSource;
+import com.github.tomakehurst.wiremock.jetty.websockets.WebSocketEventBus;
 import com.github.tomakehurst.wiremock.store.files.FileSourceBlobStore;
 import com.github.tomakehurst.wiremock.store.files.FileSourceJsonObjectStore;
 import java.util.Map;
@@ -29,6 +30,8 @@ public class DefaultStores implements Stores {
 
   private final FileSource fileRoot;
 
+  private final WebSocketEventBus webSocketEventBus;
+
   private final StubMappingStore stubMappingStore;
   private final RequestJournalStore requestJournalStore;
   private final SettingsStore settingsStore;
@@ -38,7 +41,12 @@ public class DefaultStores implements Stores {
   private final Map<String, ObjectStore> objectStores;
 
   public DefaultStores(FileSource fileRoot) {
+    this(fileRoot, WebSocketEventBus.GLOBAL);
+  }
+
+  public DefaultStores(FileSource fileRoot, WebSocketEventBus webSocketEventBus) {
     this.fileRoot = fileRoot;
+    this.webSocketEventBus = webSocketEventBus;
 
     this.stubMappingStore = new InMemoryStubMappingStore();
     this.requestJournalStore = new InMemoryRequestJournalStore();
@@ -76,7 +84,7 @@ public class DefaultStores implements Stores {
   @Override
   public BlobStore getBlobStore(String name) {
     final FileSource child = fileRoot.child(name);
-    return new FileSourceBlobStore(child);
+    return new FileSourceBlobStore(child, webSocketEventBus);
   }
 
   @Override

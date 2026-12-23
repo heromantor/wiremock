@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2017-2023 Thomas Akehurst
+ * Copyright (C) 2017-2026 Thomas Akehurst
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,7 +20,7 @@ import static java.util.stream.Collectors.toList;
 
 import com.github.tomakehurst.wiremock.admin.NotFoundException;
 import com.github.tomakehurst.wiremock.jetty.websockets.Message;
-import com.github.tomakehurst.wiremock.jetty.websockets.WebSocketEndpoint;
+import com.github.tomakehurst.wiremock.jetty.websockets.WebSocketEventBus;
 import com.github.tomakehurst.wiremock.store.ScenariosStore;
 import java.util.List;
 
@@ -28,8 +28,15 @@ public abstract class AbstractScenarios implements Scenarios {
 
   private final ScenariosStore store;
 
+  private final WebSocketEventBus eventBus;
+
   public AbstractScenarios(ScenariosStore store) {
+    this(store, WebSocketEventBus.GLOBAL);
+  }
+
+  public AbstractScenarios(ScenariosStore store, WebSocketEventBus eventBus) {
     this.store = store;
+    this.eventBus = eventBus;
   }
 
   @Override
@@ -108,7 +115,7 @@ public abstract class AbstractScenarios implements Scenarios {
           && (mapping.getRequiredScenarioState() == null
               || scenario.getState().equals(mapping.getRequiredScenarioState()))) {
         Scenario newScenario = scenario.setState(mapping.getNewScenarioState());
-        WebSocketEndpoint.broadcast(Message.SCENARIO);
+        eventBus.broadcast(Message.SCENARIO);
         store.put(scenarioName, newScenario);
       }
     }

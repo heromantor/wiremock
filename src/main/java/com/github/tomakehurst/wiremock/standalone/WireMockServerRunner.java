@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2011-2024 Thomas Akehurst
+ * Copyright (C) 2011-2026 Thomas Akehurst
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,7 +30,10 @@ import com.github.tomakehurst.wiremock.core.Version;
 import com.github.tomakehurst.wiremock.http.ResponseDefinition;
 import com.github.tomakehurst.wiremock.matching.RequestPattern;
 import com.github.tomakehurst.wiremock.stubbing.StubMapping;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 public class WireMockServerRunner {
 
@@ -48,7 +51,7 @@ public class WireMockServerRunner {
           + "|               Slack: https://slack.wiremock.org              |\n"
           + "----------------------------------------------------------------";
 
-  private WireMockServer wireMockServer;
+  private final List<WireMockServer> wireMockServers = new ArrayList<>();
 
   public void run(String... args) {
     CommandLineOptions options = new CommandLineOptions(args);
@@ -62,6 +65,11 @@ public class WireMockServerRunner {
       return;
     }
 
+    if (options.multiInstanceMode()) {
+      runMultiInstance(args, options);
+      return;
+    }
+
     FileSource fileSource = options.filesRoot();
     fileSource.createIfNecessary();
     FileSource filesFileSource = fileSource.child(FILES_ROOT);
@@ -69,14 +77,15 @@ public class WireMockServerRunner {
     FileSource mappingsFileSource = fileSource.child(MAPPINGS_ROOT);
     mappingsFileSource.createIfNecessary();
 
-    wireMockServer = new WireMockServer(options);
+    WireMockServer wireMockServer = new WireMockServer(options);
+    wireMockServers.add(wireMockServer);
 
     if (options.recordMappingsEnabled()) {
       wireMockServer.enableRecordMappings(mappingsFileSource, filesFileSource);
     }
 
     if (options.specifiesProxyUrl()) {
-      addProxyMapping(options.proxyUrl());
+      addProxyMapping(wireMockServer, options.proxyUrl());
     }
 
     try {
@@ -111,7 +120,66 @@ public class WireMockServerRunner {
     }
   }
 
-  private void addProxyMapping(final String baseUrl) {
+  private void runMultiInstance(String[] args, CommandLineOptions options) {
+    final List<Integer> ports = options.ports();
+    final List<String> rootDirs = options.rootDirs();
+
+    try {
+      for (int i = 0; i < ports.size(); i++) {
+        final int port = ports.get(i);
+        final String rootDir = rootDirs.get(i);
+
+        final CommandLineOptions instanceOptions = new CommandLineOptions(args, port, rootDir);
+
+        FileSource fileSource = instanceOptions.filesRoot();
+        fileSource.createIfNecessary();
+        FileSource filesFileSource = fileSource.child(FILES_ROOT);
+        filesFileSource.createIfNecessary();
+        FileSource mappingsFileSource = fileSource.child(MAPPINGS_ROOT);
+        mappingsFileSource.createIfNecessary();
+
+        final WireMockServer wireMockServer = new WireMockServer(instanceOptions);
+        wireMockServers.add(wireMockServer);
+
+        if (instanceOptions.recordMappingsEnabled()) {
+          wireMockServer.enableRecordMappings(mappingsFileSource, filesFileSource);
+        }
+
+        if (instanceOptions.specifiesProxyUrl()) {
+          addProxyMapping(wireMockServer, instanceOptions.proxyUrl());
+        }
+
+        wireMockServer.start();
+        instanceOptions.setActualHttpPort(wireMockServer.port());
+      }
+
+      if (!options.bannerDisabled()) {
+        out.println(BANNER);
+        out.println();
+      } else {
+        out.println();
+        out.println("The WireMock server is started .....");
+      }
+
+      out.println(
+          "instances: " + ports.stream().map(String::valueOf).collect(Collectors.joining(",")));
+      out.println(options);
+
+      if (!wireMockServers.isEmpty()) {
+        final Set<String> loadedExtensionNames = wireMockServers.get(0).getLoadedExtensionNames();
+        if (!loadedExtensionNames.isEmpty()) {
+          out.println("extensions:                   " + String.join(",", loadedExtensionNames));
+        }
+      }
+
+    } catch (FatalStartupException e) {
+      System.err.println(e.getMessage());
+      stop();
+      System.exit(1);
+    }
+  }
+
+  private void addProxyMapping(final WireMockServer wireMockServer, final String baseUrl) {
     wireMockServer.loadMappingsUsing(
         stubMappings -> {
           RequestPattern requestPattern = newRequestPattern(ANY, anyUrl()).build();
@@ -125,20 +193,20 @@ public class WireMockServerRunner {
   }
 
   public void stop() {
-    if (wireMockServer != null) {
+    for (WireMockServer wireMockServer : wireMockServers) {
       wireMockServer.stop();
     }
   }
 
   public boolean isRunning() {
-    if (wireMockServer == null) {
-      return false;
-    } else {
-      return wireMockServer.isRunning();
-    }
+    return wireMockServers.stream().anyMatch(WireMockServer::isRunning);
   }
 
   public int port() {
-    return wireMockServer.port();
+    if (wireMockServers.isEmpty()) {
+      throw new IllegalStateException("No WireMock server is running");
+    }
+
+    return wireMockServers.get(0).port();
   }
 }

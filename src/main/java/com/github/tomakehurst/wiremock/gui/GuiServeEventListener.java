@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2023 Thomas Akehurst
+ * Copyright (C) 2023-2026 Thomas Akehurst
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,7 +18,7 @@ package com.github.tomakehurst.wiremock.gui;
 import com.github.tomakehurst.wiremock.extension.Parameters;
 import com.github.tomakehurst.wiremock.extension.ServeEventListener;
 import com.github.tomakehurst.wiremock.jetty.websockets.Message;
-import com.github.tomakehurst.wiremock.jetty.websockets.WebSocketEndpoint;
+import com.github.tomakehurst.wiremock.jetty.websockets.WebSocketEventBus;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 
 /**
@@ -27,12 +27,22 @@ import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
  */
 public class GuiServeEventListener implements ServeEventListener {
 
+  private final WebSocketEventBus eventBus;
+
+  public GuiServeEventListener() {
+    this(WebSocketEventBus.GLOBAL);
+  }
+
+  public GuiServeEventListener(final WebSocketEventBus eventBus) {
+    this.eventBus = eventBus;
+  }
+
   @Override
   public void beforeResponseSent(ServeEvent serveEvent, Parameters parameters) {
     if (serveEvent.getWasMatched()) {
-      WebSocketEndpoint.broadcast(Message.MATCHED);
+      eventBus.broadcast(Message.MATCHED);
     } else {
-      WebSocketEndpoint.broadcast(Message.UNMATCHED);
+      eventBus.broadcast(Message.UNMATCHED);
     }
   }
 
